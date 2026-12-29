@@ -1,8 +1,20 @@
 // funstd/gsap — 1:1 typed GSAP + ScrollTrigger mount actions for .fun.
 //
-// Zero import-time side effects: ScrollTrigger is registered lazily on the
-// first scroll-* action mount, and every action runs inside `gsap.context()`
-// so unmounting reverts inline styles, kills tweens, and cleans ScrollTriggers.
+// Zero import-time side effects: ScrollTrigger is registered lazily when any
+// `scroll: ScrollConfig` option is used, and every action runs inside
+// `gsap.context()` so unmounting cleanly reverts inline styles, kills tweens,
+// and tears down ScrollTriggers.
+
+pub model ScrollConfig {
+  trigger: String?
+  start: String?
+  end: String?
+  scrub: Float?
+  pin: Bool?
+  markers: Bool?
+  once: Bool?
+  toggleActions: String?
+}
 
 pub model Vars {
   // Transforms
@@ -32,7 +44,7 @@ pub model Vars {
   clipPath: String?
   filter: String?
 
-  // Timing & playback
+  // Timing, playback & ScrollTrigger
   duration: Float?
   delay: Float?
   ease: String?
@@ -42,17 +54,7 @@ pub model Vars {
   repeatDelay: Float?
   overwrite: String?
   immediateRender: Bool?
-}
-
-pub model ScrollConfig {
-  trigger: String?
-  start: String?
-  end: String?
-  scrub: Float?
-  pin: Bool?
-  markers: Bool?
-  once: Bool?
-  toggleActions: String?
+  scroll: ScrollConfig?
 }
 
 pub model Step {
@@ -70,48 +72,18 @@ pub model TimelineConfig {
   repeatDelay: Float?
   ease: String?
   duration: Float?
+  scroll: ScrollConfig?
 }
 
-// --- Core Tweens ---
-
-pub extern fn from(el: Element, vars: Vars) from "./index.js"
-pub extern fn to(el: Element, vars: Vars) from "./index.js"
-pub extern fn fromTo(el: Element, fromVars: Vars, toVars: Vars) from "./index.js"
-pub extern fn set(el: Element, vars: Vars) from "./index.js"
-pub extern fn stagger(el: Element, vars: Vars) from "./index.js"
-pub extern fn staggerTo(el: Element, vars: Vars) from "./index.js"
-
-// --- ScrollTrigger ---
-
-pub extern fn scrollFrom(el: Element, vars: Vars, scroll: ScrollConfig) from "./index.js"
-pub extern fn scrollTo(el: Element, vars: Vars, scroll: ScrollConfig) from "./index.js"
-pub extern fn scrollFromTo(el: Element, fromVars: Vars, toVars: Vars, scroll: ScrollConfig) from "./index.js"
-pub extern fn scrollStagger(el: Element, vars: Vars, scroll: ScrollConfig) from "./index.js"
-pub extern fn scrollReveal(el: Element, vars: Vars) from "./index.js"
-pub extern fn refreshScroll() from "./index.js"
-
-// --- Multi-element Timelines ---
-
-pub fn step(target: String, vars: Vars, at: String) -> Step {
-  return { target: target, mode: "from", vars: vars, at: at }
+pub extern from "./index.js" {
+  fn from(el: Element, vars: Vars)
+  fn to(el: Element, vars: Vars)
+  fn fromTo(el: Element, fromVars: Vars, toVars: Vars)
+  fn set(el: Element, vars: Vars)
+  fn stagger(el: Element, vars: Vars)
+  fn staggerTo(el: Element, vars: Vars)
+  fn scrollReveal(el: Element, vars: Vars)
+  fn timeline(el: Element, steps: [Step], config: TimelineConfig = {})
+  fn hover(el: Element, enterVars: Vars, leaveVars: Vars)
+  fn refreshScroll()
 }
-
-pub fn toStep(target: String, vars: Vars, at: String) -> Step {
-  return { target: target, mode: "to", vars: vars, at: at }
-}
-
-pub fn fromToStep(target: String, fromVars: Vars, toVars: Vars, at: String) -> Step {
-  return { target: target, mode: "fromTo", vars: fromVars, toVars: toVars, at: at }
-}
-
-pub fn setStep(target: String, vars: Vars, at: String) -> Step {
-  return { target: target, mode: "set", vars: vars, at: at }
-}
-
-pub extern fn timeline(el: Element, steps: [Step]) from "./index.js"
-pub extern fn timelineWith(el: Element, config: TimelineConfig, steps: [Step]) from "./index.js"
-pub extern fn scrollTimeline(el: Element, steps: [Step], scroll: ScrollConfig) from "./index.js"
-
-// --- Interactive Hover ---
-
-pub extern fn hover(el: Element, enterVars: Vars, leaveVars: Vars) from "./index.js"

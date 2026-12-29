@@ -1,8 +1,8 @@
 // funstd/gsap — 1:1 GSAP + ScrollTrigger mount adapter.
 //
-// Zero import-time side effects: ScrollTrigger is registered lazily on first
-// scroll action use. Every mount action wraps its tweens/triggers in
-// `gsap.context(() => ..., el)` so `destroy()` cleanly reverts all inline
+// Zero import-time side effects: ScrollTrigger is registered lazily when any
+// `scroll` option is supplied. Every mount action wraps its tweens/triggers
+// in `gsap.context(() => ..., el)` so `destroy()` cleanly reverts inline
 // styles, kills tweens, and tears down ScrollTriggers.
 
 import gsap from "gsap";
@@ -41,23 +41,22 @@ function buildScrollTrigger(el, scroll) {
   return st;
 }
 
-function makeCtxAction(el, setup) {
-  let ctx = gsap.context(() => setup(), el);
-  return {
-    update(...nextArgs) {
-      ctx.revert();
-      ctx = gsap.context(() => setup(...nextArgs), el);
-    },
-    destroy() {
-      ctx.revert();
-    },
-  };
+// Convert a .fun Vars object into GSAP vars, translating `scroll` -> `scrollTrigger`.
+function toGsapVars(el, vars, defaults = {}) {
+  const raw = clean(vars);
+  const scroll = raw.scroll;
+  delete raw.scroll;
+  const out = { ...defaults, ...raw };
+  if (scroll) {
+    out.scrollTrigger = buildScrollTrigger(el, scroll);
+  }
+  return out;
 }
 
-// --- Core Tweens ---
+// --- Core Tweens (each supports optional `scroll: ScrollConfig`) ---
 
 export function from(el, vars) {
-  const run = (v) => gsap.from(el, { duration: 0.5, ease: "power2.out", ...clean(v) });
+  const run = (v) => gsap.from(el, toGsapVars(el, v, { duration: 0.5, ease: "power2.out" }));
   let ctx = gsap.context(() => run(vars), el);
   return {
     update(nextVars) {
@@ -70,24 +69,49 @@ export function from(el, vars) {
   };
 }
 
-// `to` retweens smoothly from the current visual state on reactive updates
-// instead of reverting first (which would snap back before tweening).
+// `to` retweens smoothly in place on reactive updates when not scroll-driven.
 export function to(el, vars) {
-  const run = (v) => gsap.to(el, { duration: 0.45, ease: "power2.out", overwrite: "auto", ...clean(v) });
-  let tween = run(vars);
+  const isScroll = (v) => Boolean(v && v.scroll);
+  let ctx = null;
+  let tween = null;
+
+  const start = (v) => {
+    if (isScroll(v)) {
+      ctx = gsap.context(() => gsap.to(el, toGsapVars(el, v, { duration: 0.6, ease: "none" })), el);
+    } else {
+      tween = gsap.to(el, toGsapVars(el, v, { duration: 0.45, ease: "power2.out", overwrite: "auto" }));
+    }
+  };
+  start(vars);
+
   return {
     update(nextVars) {
-      tween = run(nextVars);
+      if (ctx) {
+        ctx.revert();
+        ctx = null;
+      }
+      if (isScroll(nextVars)) {
+        tween?.kill();
+        tween = null;
+        start(nextVars);
+      } else {
+        tween = gsap.to(el, toGsapVars(el, nextVars, { duration: 0.45, ease: "power2.out", overwrite: "auto" }));
+      }
     },
     destroy() {
       tween?.kill();
+      ctx?.revert();
     },
   };
 }
 
 export function fromTo(el, fromVars, toVars) {
-  const run = (f, t) =>
-    gsap.fromTo(el, clean(f), { duration: 0.5, ease: "power2.out", ...clean(t) });
+  const run = (f, t) => {
+    const fClean = clean(f);
+    delete fClean.scroll;
+    const defaultEase = t && t.scroll ? "none" : "power2.out";
+    gsap.fromTo(el, fClean, toGsapVars(el, t, { duration: 0.5, ease: defaultEase }));
+  };
   let ctx = gsap.context(() => run(fromVars, toVars), el);
   return {
     update(nextFrom, nextTo) {
@@ -101,11 +125,16 @@ export function fromTo(el, fromVars, toVars) {
 }
 
 export function set(el, vars) {
-  let ctx = gsap.context(() => gsap.set(el, clean(vars)), el);
+  const run = (v) => {
+    const c = clean(v);
+    delete c.scroll;
+    gsap.set(el, c);
+  };
+  let ctx = gsap.context(() => run(vars), el);
   return {
     update(nextVars) {
       ctx.revert();
-      ctx = gsap.context(() => gsap.set(el, clean(nextVars)), el);
+      ctx = gsap.context(() => run(nextVars), el);
     },
     destroy() {
       ctx.revert();
@@ -116,7 +145,7 @@ export function set(el, vars) {
 export function stagger(el, vars) {
   const run = (v) => {
     const targets = el.children && el.children.length ? [...el.children] : [el];
-    gsap.from(targets, { duration: 0.5, ease: "power2.out", stagger: 0.08, ...clean(v) });
+    gsap.from(targets, toGsapVars(el, v, { duration: 0.5, ease: "power2.out", stagger: 0.08 }));
   };
   let ctx = gsap.context(() => run(vars), el);
   return {
@@ -133,99 +162,13 @@ export function stagger(el, vars) {
 export function staggerTo(el, vars) {
   const run = (v) => {
     const targets = el.children && el.children.length ? [...el.children] : [el];
-    gsap.to(targets, { duration: 0.45, ease: "power2.out", stagger: 0.08, overwrite: "auto", ...clean(v) });
+    gsap.to(targets, toGsapVars(el, v, { duration: 0.45, ease: "power2.out", stagger: 0.08, overwrite: "auto" }));
   };
-  let tween;
-  let ctx = gsap.context(() => { tween = run(vars); }, el);
+  let ctx = gsap.context(() => run(vars), el);
   return {
     update(nextVars) {
-      run(nextVars);
-    },
-    destroy() {
-      tween?.kill();
       ctx.revert();
-    },
-  };
-}
-
-// --- ScrollTrigger ---
-
-export function scrollFrom(el, vars, scroll) {
-  const run = (v, s) =>
-    gsap.from(el, {
-      duration: 0.6,
-      ease: "power2.out",
-      ...clean(v),
-      scrollTrigger: buildScrollTrigger(el, s),
-    });
-  let ctx = gsap.context(() => run(vars, scroll), el);
-  return {
-    update(nextVars, nextScroll) {
-      ctx.revert();
-      ctx = gsap.context(() => run(nextVars, nextScroll), el);
-    },
-    destroy() {
-      ctx.revert();
-    },
-  };
-}
-
-export function scrollTo(el, vars, scroll) {
-  const run = (v, s) =>
-    gsap.to(el, {
-      duration: 0.6,
-      ease: "none",
-      ...clean(v),
-      scrollTrigger: buildScrollTrigger(el, s),
-    });
-  let ctx = gsap.context(() => run(vars, scroll), el);
-  return {
-    update(nextVars, nextScroll) {
-      ctx.revert();
-      ctx = gsap.context(() => run(nextVars, nextScroll), el);
-    },
-    destroy() {
-      ctx.revert();
-    },
-  };
-}
-
-export function scrollFromTo(el, fromVars, toVars, scroll) {
-  const run = (f, t, s) =>
-    gsap.fromTo(el, clean(f), {
-      duration: 0.6,
-      ease: "none",
-      ...clean(t),
-      scrollTrigger: buildScrollTrigger(el, s),
-    });
-  let ctx = gsap.context(() => run(fromVars, toVars, scroll), el);
-  return {
-    update(nextFrom, nextTo, nextScroll) {
-      ctx.revert();
-      ctx = gsap.context(() => run(nextFrom, nextTo, nextScroll), el);
-    },
-    destroy() {
-      ctx.revert();
-    },
-  };
-}
-
-export function scrollStagger(el, vars, scroll) {
-  const run = (v, s) => {
-    const targets = el.children && el.children.length ? [...el.children] : [el];
-    gsap.from(targets, {
-      duration: 0.55,
-      ease: "power2.out",
-      stagger: 0.08,
-      ...clean(v),
-      scrollTrigger: buildScrollTrigger(el, s),
-    });
-  };
-  let ctx = gsap.context(() => run(vars, scroll), el);
-  return {
-    update(nextVars, nextScroll) {
-      ctx.revert();
-      ctx = gsap.context(() => run(nextVars, nextScroll), el);
+      ctx = gsap.context(() => run(nextVars), el);
     },
     destroy() {
       ctx.revert();
@@ -234,11 +177,15 @@ export function scrollStagger(el, vars, scroll) {
 }
 
 export function scrollReveal(el, vars) {
-  return scrollFrom(
-    el,
-    { opacity: 0, y: 28, duration: 0.65, ease: "power2.out", ...clean(vars) },
-    { start: "top 85%", once: true },
-  );
+  const merged = {
+    opacity: 0,
+    y: 28,
+    duration: 0.65,
+    ease: "power2.out",
+    ...clean(vars),
+    scroll: { start: "top 85%", once: true, ...clean(vars?.scroll) },
+  };
+  return from(el, merged);
 }
 
 export function refreshScroll() {
@@ -246,31 +193,10 @@ export function refreshScroll() {
   ScrollTrigger.refresh();
 }
 
-// --- Multi-element Timelines ---
+// --- Multi-element Timelines (supports optional `config.scroll`) ---
 
-function applyTimelineSteps(tl, steps) {
-  for (const step of steps || []) {
-    const mode = step.mode || "from";
-    const v = clean(step.vars);
-    const pos = step.at || undefined;
-    if (mode === "to") {
-      tl.to(step.target, v, pos);
-    } else if (mode === "fromTo") {
-      tl.fromTo(step.target, v, clean(step.toVars), pos);
-    } else if (mode === "set") {
-      tl.set(step.target, v, pos);
-    } else {
-      tl.from(step.target, v, pos);
-    }
-  }
-}
-
-export function timeline(el, steps) {
-  return timelineWith(el, {}, steps);
-}
-
-export function timelineWith(el, config, steps) {
-  const run = (cfg, st) => {
+export function timeline(el, steps, config = {}) {
+  const run = (st, cfg) => {
     const c = clean(cfg);
     const tlOpts = { defaults: {} };
     if (c.ease !== undefined) tlOpts.defaults.ease = c.ease;
@@ -279,33 +205,32 @@ export function timelineWith(el, config, steps) {
     if (c.yoyo !== undefined) tlOpts.yoyo = c.yoyo;
     if (c.delay !== undefined) tlOpts.delay = c.delay;
     if (c.repeatDelay !== undefined) tlOpts.repeatDelay = c.repeatDelay;
-    const tl = gsap.timeline(tlOpts);
-    applyTimelineSteps(tl, st);
-  };
-  let ctx = gsap.context(() => run(config, steps), el);
-  return {
-    update(nextCfg, nextSteps) {
-      ctx.revert();
-      ctx = gsap.context(() => run(nextCfg, nextSteps), el);
-    },
-    destroy() {
-      ctx.revert();
-    },
-  };
-}
+    if (c.scroll) tlOpts.scrollTrigger = buildScrollTrigger(el, c.scroll);
 
-export function scrollTimeline(el, steps, scroll) {
-  const run = (st, sc) => {
-    const tl = gsap.timeline({
-      scrollTrigger: buildScrollTrigger(el, sc),
-    });
-    applyTimelineSteps(tl, st);
+    const tl = gsap.timeline(tlOpts);
+    for (const step of st || []) {
+      const mode = step.mode || "from";
+      const v = clean(step.vars);
+      delete v.scroll;
+      const pos = step.at || undefined;
+      if (mode === "to") {
+        tl.to(step.target, v, pos);
+      } else if (mode === "fromTo") {
+        const tv = clean(step.toVars);
+        delete tv.scroll;
+        tl.fromTo(step.target, v, tv, pos);
+      } else if (mode === "set") {
+        tl.set(step.target, v, pos);
+      } else {
+        tl.from(step.target, v, pos);
+      }
+    }
   };
-  let ctx = gsap.context(() => run(steps, scroll), el);
+  let ctx = gsap.context(() => run(steps, config), el);
   return {
-    update(nextSteps, nextScroll) {
+    update(nextSteps, nextCfg) {
       ctx.revert();
-      ctx = gsap.context(() => run(nextSteps, nextScroll), el);
+      ctx = gsap.context(() => run(nextSteps, nextCfg), el);
     },
     destroy() {
       ctx.revert();
