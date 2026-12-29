@@ -5,8 +5,8 @@ Standard library of `.fun` UI, animation, and interop modules.
 ## Packages
 
 - **`github.com/bimalpaudels/funstd/animate`** — Zero-JS `pub keyframes` (`popIn`, `popOut`, `fadeIn`, `fadeOut`, `slideUp`, `slideDown`, `slideLeft`, `slideRight`, `shimmer`, `shake`, `wiggle`) and composable enter/exit `pub style` presets (`fade`, `pop`, `toast`, `dropdown`, `drawer`, `backdrop`, `skeleton`).
-- **`github.com/bimalpaudels/funstd/ui`** — shadcn-style UI primitives, composable `pub style` presets, and accessible interactive `pub view` components.
-- **`github.com/bimalpaudels/funstd/gsap`** — Typed GSAP `mount` actions (`from`, `to`, `stagger`, `scrollReveal`) with automatic cleanup and reactive updates.
+- **`github.com/bimalpaudels/funstd/ui`** — shadcn-style UI primitives: `pub style` presets (`btn`, `btnPrimary`, `btnSecondary`, `btnOutline`, `btnGhost`, `btnDestructive`, `card`, `badge`, `input`, `label`, `kbd`, `separator`) and `pub view` components (`Card`, `Modal` via native `<dialog>`, `Toast` with enter/exit, `Tabs`, `Accordion`, `Alert`, `Skeleton`, `Dropdown` with click-outside + exit). Enter/exit animations reuse `animate`; the only JS is a tiny zero-npm `clickOutside` helper (`ui/dom.js`).
+- **`github.com/bimalpaudels/funstd/gsap`** — Typed GSAP `mount` actions (`fromVars`, `to`, `stagger`, `scrollReveal`) with `{ update, destroy }` cleanup and zero import side effects. `fromVars` binds the GSAP `from` export — `from` is a reserved keyword in `.fun` and can't be a declaration name.
 
 ## Usage
 
@@ -20,12 +20,14 @@ Then import only the subpackages you need:
 
 ```fun
 import anim "github.com/bimalpaudels/funstd/animate"
+import ui "github.com/bimalpaudels/funstd/ui"
+import gsap "github.com/bimalpaudels/funstd/gsap"
 
 view App {
   state show = true
 
   column(p: 6, gap: 4) {
-    button "Toggle" (px: 4, py: 2, rounded: lg, bg: indigo.600, text: white) on click {
+    button "Toggle" (ui.btn, ui.btnPrimary) on click {
       show = !show
     }
 
@@ -37,6 +39,11 @@ view App {
   }
 }
 ```
+
+See [`examples/demo.fun`](examples/demo.fun) for `animate`, `ui`, and `gsap`
+used together (local development replaces the pinned module via
+`examples/fun.mod`). The `gsap` subpackage additionally pins the `gsap` ESM
+bundle (`pkg gsap …`) in your `fun.mod` — see [`examples/fun.mod`](examples/fun.mod).
 
 ## License
 
