@@ -6,7 +6,8 @@ Standard library of `.fun` UI, animation, and interop modules.
 
 - **`github.com/bimalpaudels/funstd/animate`** — Zero-JS `pub keyframes` (`popIn`, `popOut`, `fadeIn`, `fadeOut`, `slideUp`, `slideDown`, `slideLeft`, `slideRight`, `shimmer`, `shake`, `wiggle`) and composable enter/exit `pub style` presets (`fade`, `pop`, `toast`, `dropdown`, `drawer`, `backdrop`, `skeleton`).
 - **`github.com/bimalpaudels/funstd/ui`** — shadcn-style UI primitives: `pub style` presets (`btn`, `btnPrimary`, `btnSecondary`, `btnOutline`, `btnGhost`, `btnDestructive`, `card`, `badge`, `input`, `label`, `kbd`, `separator`) and `pub view` components (`Card`, `Modal` via native `<dialog>`, `Toast` with enter/exit, `Tabs`, `Accordion`, `Alert`, `Skeleton`, `Dropdown` with click-outside + exit). Enter/exit animations reuse `animate`; the only JS is a tiny zero-npm `clickOutside` helper (`ui/dom.js`).
-- **`github.com/bimalpaudels/funstd/gsap`** — Typed GSAP `mount` actions (`from`, `to`, `stagger`, `scrollReveal`) with `{ update, destroy }` cleanup and zero import side effects.
+- **`github.com/bimalpaudels/funstd/gsap`** — Typed GSAP + ScrollTrigger `mount` actions (`from`, `to`, `fromTo`, `set`, `stagger`, `timeline`, `hover`, `scrollReveal`) with `gsap.context()` cleanup and zero import side effects.
+- **`github.com/bimalpaudels/funstd/supabase`** — Typed Supabase Auth, PostgREST Database, Realtime (`mount subscribeTable`), and Storage with auto-awaited `async fn` calls and zero import side effects.
 
 ## Usage
 
@@ -16,6 +17,7 @@ Install only the submodules you need (each is independently versioned and cached
 fun get github.com/bimalpaudels/funstd/animate
 fun get github.com/bimalpaudels/funstd/ui
 fun get github.com/bimalpaudels/funstd/gsap
+fun get github.com/bimalpaudels/funstd/supabase
 ```
 
 Then import only the subpackages you need:
