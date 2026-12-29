@@ -55,7 +55,7 @@ pub extern from "./index.js" {
   async fn updateJson(table: String, id: String, patchJson: String, idColumn: String = "id") -> DbResult
   async fn upsertJson(table: String, rowJson: String) -> DbResult
   async fn remove(table: String, id: String, idColumn: String = "id") -> String?
-  async fn rpcJson(fnName: String, paramsJson: String = "{}") -> DbResult
+  async fn rpcJson(fnName: String, paramsJson: String = "") -> DbResult
 
   // Realtime (mount action — auto-unsubscribes on unmount)
   fn subscribeTable(el: Element, table: String, onChange: fn(String) -> Void, event: String = "*")
