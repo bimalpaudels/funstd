@@ -252,7 +252,7 @@ function applyTimelineSteps(tl, steps) {
   for (const step of steps || []) {
     const mode = step.mode || "from";
     const v = clean(step.vars);
-    const pos = step.at ?? undefined;
+    const pos = step.at || undefined;
     if (mode === "to") {
       tl.to(step.target, v, pos);
     } else if (mode === "fromTo") {

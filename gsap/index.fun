@@ -92,20 +92,20 @@ pub extern fn refreshScroll() from "./index.js"
 
 // --- Multi-element Timelines ---
 
-pub fn step(target: String, vars: Vars, at: String = "") -> Step {
-  return { target: target, mode: "from", vars: vars, at: at == "" ? null : at }
+pub fn step(target: String, vars: Vars, at: String) -> Step {
+  return { target: target, mode: "from", vars: vars, at: at }
 }
 
-pub fn toStep(target: String, vars: Vars, at: String = "") -> Step {
-  return { target: target, mode: "to", vars: vars, at: at == "" ? null : at }
+pub fn toStep(target: String, vars: Vars, at: String) -> Step {
+  return { target: target, mode: "to", vars: vars, at: at }
 }
 
-pub fn fromToStep(target: String, fromVars: Vars, toVars: Vars, at: String = "") -> Step {
-  return { target: target, mode: "fromTo", vars: fromVars, toVars: toVars, at: at == "" ? null : at }
+pub fn fromToStep(target: String, fromVars: Vars, toVars: Vars, at: String) -> Step {
+  return { target: target, mode: "fromTo", vars: fromVars, toVars: toVars, at: at }
 }
 
-pub fn setStep(target: String, vars: Vars, at: String = "") -> Step {
-  return { target: target, mode: "set", vars: vars, at: at == "" ? null : at }
+pub fn setStep(target: String, vars: Vars, at: String) -> Step {
+  return { target: target, mode: "set", vars: vars, at: at }
 }
 
 pub extern fn timeline(el: Element, steps: [Step]) from "./index.js"
