@@ -18,7 +18,7 @@ view App {
   state sortBy = "Newest"
 
   column(min.h: screen, bg: zinc.950, text: zinc.100, p: 8, gap: 10, max.w: 3xl, mx: auto) {
-    column(gap: 2) mount gsap.fromVars({ opacity: 0.0, y: 24.0, duration: 0.6 }) {
+    column(gap: 2) mount gsap.from({ opacity: 0.0, y: 24.0, duration: 0.6 }) {
       text "funstd combined demo" (as: h1, text: 3xl, font: bold)
       text "animate (zero-JS) + ui (shadcn-style) + gsap (typed mount actions)" (text: zinc.400)
       row(items: center, gap: 2) {
