@@ -8,6 +8,10 @@
 pub model User {
   id: String
   email: String
+  name: String
+  username: String
+  avatarUrl: String
+  provider: String
   createdAt: String
 }
 
@@ -39,6 +43,7 @@ pub extern from "./index.js" {
   // Client setup
   fn init(url: String, anonKey: String)
   fn isConfigured() -> Bool
+  fn currentOrigin() -> String
 
   // Auth (auto-awaited)
   async fn getUser() -> User?
@@ -46,6 +51,7 @@ pub extern from "./index.js" {
   async fn signIn(email: String, password: String) -> AuthResult
   async fn signInWithOtp(email: String) -> String?
   async fn signInWithOAuth(provider: String, redirectTo: String = "") -> String?
+  async fn finishOAuthCallback() -> AuthResult
   async fn signOut() -> String?
   fn onAuthChange(el: Element, cb: fn(User?) -> Void)
 

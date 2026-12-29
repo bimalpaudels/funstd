@@ -18,9 +18,14 @@ function requireClient() {
 
 function mapUser(u) {
   if (!u) return null;
+  const meta = u.user_metadata || {};
   return {
     id: String(u.id ?? ""),
     email: String(u.email ?? ""),
+    name: String(meta.full_name ?? meta.name ?? meta.user_name ?? u.email ?? ""),
+    username: String(meta.user_name ?? meta.preferred_username ?? ""),
+    avatarUrl: String(meta.avatar_url ?? meta.picture ?? ""),
+    provider: String(u.app_metadata?.provider ?? ""),
     createdAt: String(u.created_at ?? ""),
   };
 }
@@ -34,7 +39,14 @@ function errMsg(err) {
 
 export function init(url, anonKey) {
   if (!url || !anonKey) return;
-  client = createClient(url, anonKey);
+  client = createClient(url, anonKey, {
+    auth: {
+      persistSession: true,
+      autoRefreshToken: true,
+      detectSessionInUrl: true,
+      flowType: "pkce",
+    },
+  });
   // Notify any mounted auth listeners that a client is now ready.
   for (const attach of authListeners) {
     attach();
@@ -43,6 +55,10 @@ export function init(url, anonKey) {
 
 export function isConfigured() {
   return client !== null;
+}
+
+export function currentOrigin() {
+  return typeof window !== "undefined" ? window.location.origin : "";
 }
 
 // --- Auth ---
@@ -92,6 +108,39 @@ export async function signInWithOAuth(provider, redirectTo = "") {
     return errMsg(error);
   } catch (e) {
     return errMsg(e);
+  }
+}
+
+// Completes an OAuth redirect on `/auth/callback` (handles PKCE `?code=...`,
+// implicit `#access_token=...`, and provider `?error_description=...`).
+export async function finishOAuthCallback() {
+  try {
+    const sb = requireClient();
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search);
+      const oauthErr = params.get("error_description") || params.get("error");
+      if (oauthErr) {
+        return { user: null, error: oauthErr };
+      }
+      const code = params.get("code");
+      if (code) {
+        const { data, error } = await sb.auth.exchangeCodeForSession(code);
+        if (error) {
+          // If detectSessionInUrl already exchanged the code, fall back to getSession.
+          const existing = await sb.auth.getSession();
+          if (existing.data?.session?.user) {
+            return { user: mapUser(existing.data.session.user), error: null };
+          }
+          return { user: null, error: errMsg(error) };
+        }
+        return { user: mapUser(data?.user || data?.session?.user), error: null };
+      }
+    }
+    const { data, error } = await sb.auth.getSession();
+    if (error) return { user: null, error: errMsg(error) };
+    return { user: mapUser(data?.session?.user), error: null };
+  } catch (e) {
+    return { user: null, error: errMsg(e) };
   }
 }
 
