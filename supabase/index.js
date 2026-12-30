@@ -1,19 +1,27 @@
 // funstd/supabase — Thin ESM adapter over @supabase/supabase-js.
 //
-// Zero import-time side effects: no client is created until `init(url, key)`
-// is called. Realtime & auth subscriptions return cleanup functions so .fun's
+// Zero import-time side effects: no client is created until `init(url, key)`,
+// `createClient(url, key)`, or `createServerClient(url, key, accessToken)` is
+// called. Realtime & auth subscriptions return cleanup functions so .fun's
 // `mount` directive unsubscribes automatically on unmount.
 
-import { createClient } from "@supabase/supabase-js";
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
-let client = null;
+let singleton = null;
 let authListeners = new Set();
 
-function requireClient() {
-  if (!client) {
+function requireSingleton() {
+  if (!singleton) {
     throw new Error("supabase.init(url, anonKey) must be called before using Supabase");
   }
-  return client;
+  return singleton;
+}
+
+function requireHandle(sb) {
+  if (!sb) {
+    throw new Error("supabase client handle is null or undefined");
+  }
+  return sb;
 }
 
 function mapUser(u) {
@@ -35,11 +43,10 @@ function errMsg(err) {
   return String(err.message || err);
 }
 
-// --- Client setup ---
+// --- Client constructors & singleton setup ---
 
-export function init(url, anonKey) {
-  if (!url || !anonKey) return;
-  client = createClient(url, anonKey, {
+export function createClient(url, anonKey) {
+  return createSupabaseClient(url, anonKey, {
     auth: {
       persistSession: true,
       autoRefreshToken: true,
@@ -47,6 +54,32 @@ export function init(url, anonKey) {
       flowType: "pkce",
     },
   });
+}
+
+// Stateless per-request SSR client (no session persistence or token refresh).
+// Pass an access token (e.g. from `cookie("sb-access-token")`) to query with
+// the user's RLS context without leaking sessions across concurrent requests.
+export function createServerClient(url, anonKey, accessToken = null) {
+  const opts = {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  };
+  if (accessToken) {
+    opts.global = {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    };
+  }
+  return createSupabaseClient(url, anonKey, opts);
+}
+
+export function init(url, anonKey) {
+  if (!url || !anonKey) return;
+  singleton = createClient(url, anonKey);
   // Notify any mounted auth listeners that a client is now ready.
   for (const attach of authListeners) {
     attach();
@@ -54,7 +87,7 @@ export function init(url, anonKey) {
 }
 
 export function isConfigured() {
-  return client !== null;
+  return singleton !== null;
 }
 
 export function currentOrigin() {
@@ -63,17 +96,41 @@ export function currentOrigin() {
 
 // --- Auth ---
 
+export async function clientGetUser(sb) {
+  if (!sb) return null;
+  try {
+    const { data, error } = await sb.auth.getUser();
+    if (error || !data?.user) return null;
+    return mapUser(data.user);
+  } catch (_) {
+    return null;
+  }
+}
+
 export async function getUser() {
-  if (!client) return null;
-  const { data, error } = await client.auth.getUser();
-  if (error || !data?.user) return null;
-  return mapUser(data.user);
+  return clientGetUser(singleton);
+}
+
+export async function clientSignUp(sb, email, password) {
+  try {
+    const { data, error } = await requireHandle(sb).auth.signUp({ email, password });
+    return { user: mapUser(data?.user), error: errMsg(error) };
+  } catch (e) {
+    return { user: null, error: errMsg(e) };
+  }
 }
 
 export async function signUp(email, password) {
   try {
-    const sb = requireClient();
-    const { data, error } = await sb.auth.signUp({ email, password });
+    return await clientSignUp(requireSingleton(), email, password);
+  } catch (e) {
+    return { user: null, error: errMsg(e) };
+  }
+}
+
+export async function clientSignIn(sb, email, password) {
+  try {
+    const { data, error } = await requireHandle(sb).auth.signInWithPassword({ email, password });
     return { user: mapUser(data?.user), error: errMsg(error) };
   } catch (e) {
     return { user: null, error: errMsg(e) };
@@ -82,18 +139,33 @@ export async function signUp(email, password) {
 
 export async function signIn(email, password) {
   try {
-    const sb = requireClient();
-    const { data, error } = await sb.auth.signInWithPassword({ email, password });
-    return { user: mapUser(data?.user), error: errMsg(error) };
+    return await clientSignIn(requireSingleton(), email, password);
   } catch (e) {
     return { user: null, error: errMsg(e) };
   }
 }
 
+export async function clientSignInWithOtp(sb, email) {
+  try {
+    const { error } = await requireHandle(sb).auth.signInWithOtp({ email });
+    return errMsg(error);
+  } catch (e) {
+    return errMsg(e);
+  }
+}
+
 export async function signInWithOtp(email) {
   try {
-    const sb = requireClient();
-    const { error } = await sb.auth.signInWithOtp({ email });
+    return await clientSignInWithOtp(requireSingleton(), email);
+  } catch (e) {
+    return errMsg(e);
+  }
+}
+
+export async function clientSignInWithOAuth(sb, provider, redirectTo = "") {
+  try {
+    const opts = redirectTo ? { options: { redirectTo } } : {};
+    const { error } = await requireHandle(sb).auth.signInWithOAuth({ provider, ...opts });
     return errMsg(error);
   } catch (e) {
     return errMsg(e);
@@ -102,10 +174,7 @@ export async function signInWithOtp(email) {
 
 export async function signInWithOAuth(provider, redirectTo = "") {
   try {
-    const sb = requireClient();
-    const opts = redirectTo ? { options: { redirectTo } } : {};
-    const { error } = await sb.auth.signInWithOAuth({ provider, ...opts });
-    return errMsg(error);
+    return await clientSignInWithOAuth(requireSingleton(), provider, redirectTo);
   } catch (e) {
     return errMsg(e);
   }
@@ -113,9 +182,9 @@ export async function signInWithOAuth(provider, redirectTo = "") {
 
 // Completes an OAuth redirect on `/auth/callback` (handles PKCE `?code=...`,
 // implicit `#access_token=...`, and provider `?error_description=...`).
-export async function finishOAuthCallback() {
+export async function clientFinishOAuthCallback(sb) {
   try {
-    const sb = requireClient();
+    const c = requireHandle(sb);
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const oauthErr = params.get("error_description") || params.get("error");
@@ -124,10 +193,10 @@ export async function finishOAuthCallback() {
       }
       const code = params.get("code");
       if (code) {
-        const { data, error } = await sb.auth.exchangeCodeForSession(code);
+        const { data, error } = await c.auth.exchangeCodeForSession(code);
         if (error) {
           // If detectSessionInUrl already exchanged the code, fall back to getSession.
-          const existing = await sb.auth.getSession();
+          const existing = await c.auth.getSession();
           if (existing.data?.session?.user) {
             return { user: mapUser(existing.data.session.user), error: null };
           }
@@ -136,7 +205,7 @@ export async function finishOAuthCallback() {
         return { user: mapUser(data?.user || data?.session?.user), error: null };
       }
     }
-    const { data, error } = await sb.auth.getSession();
+    const { data, error } = await c.auth.getSession();
     if (error) return { user: null, error: errMsg(error) };
     return { user: mapUser(data?.session?.user), error: null };
   } catch (e) {
@@ -144,17 +213,44 @@ export async function finishOAuthCallback() {
   }
 }
 
-export async function signOut() {
+export async function finishOAuthCallback() {
   try {
-    const sb = requireClient();
-    const { error } = await sb.auth.signOut();
+    return await clientFinishOAuthCallback(requireSingleton());
+  } catch (e) {
+    return { user: null, error: errMsg(e) };
+  }
+}
+
+export async function clientSignOut(sb) {
+  try {
+    const { error } = await requireHandle(sb).auth.signOut();
     return errMsg(error);
   } catch (e) {
     return errMsg(e);
   }
 }
 
-// Mount action: subscribes to auth state changes and cleans up on unmount.
+export async function signOut() {
+  try {
+    return await clientSignOut(requireSingleton());
+  } catch (e) {
+    return errMsg(e);
+  }
+}
+
+// Mount action: subscribes to auth state changes on a Client handle.
+export function clientOnAuthChange(_el, sb, cb) {
+  if (!sb) return () => {};
+  const { data } = sb.auth.onAuthStateChange((_event, session) => {
+    cb(mapUser(session?.user));
+  });
+  const sub = data?.subscription || null;
+  return () => {
+    sub?.unsubscribe();
+  };
+}
+
+// Mount action: subscribes to auth state changes on the singleton client.
 export function onAuthChange(_el, cb) {
   let sub = null;
   const attach = () => {
@@ -162,8 +258,8 @@ export function onAuthChange(_el, cb) {
       sub.unsubscribe();
       sub = null;
     }
-    if (!client) return;
-    const { data } = client.auth.onAuthStateChange((_event, session) => {
+    if (!singleton) return;
+    const { data } = singleton.auth.onAuthStateChange((_event, session) => {
       cb(mapUser(session?.user));
     });
     sub = data?.subscription || null;
@@ -178,10 +274,9 @@ export function onAuthChange(_el, cb) {
 
 // --- Database (PostgREST) ---
 
-export async function selectJson(table, opts = {}) {
+export async function clientSelectJson(sb, table, opts = {}) {
   try {
-    const sb = requireClient();
-    let q = sb.from(table).select(opts?.columns || "*");
+    let q = requireHandle(sb).from(table).select(opts?.columns || "*");
     for (const f of opts?.filters || []) {
       const op = f.op || "eq";
       if (typeof q[op] === "function") {
@@ -201,11 +296,36 @@ export async function selectJson(table, opts = {}) {
   }
 }
 
+export async function selectJson(table, opts = {}) {
+  try {
+    return await clientSelectJson(requireSingleton(), table, opts);
+  } catch (e) {
+    return { data: "[]", error: errMsg(e) };
+  }
+}
+
+export async function clientInsertJson(sb, table, rowJson) {
+  try {
+    const payload = JSON.parse(rowJson);
+    const { data, error } = await requireHandle(sb).from(table).insert(payload).select();
+    return { data: JSON.stringify(data ?? []), error: errMsg(error) };
+  } catch (e) {
+    return { data: "[]", error: errMsg(e) };
+  }
+}
+
 export async function insertJson(table, rowJson) {
   try {
-    const sb = requireClient();
-    const payload = JSON.parse(rowJson);
-    const { data, error } = await sb.from(table).insert(payload).select();
+    return await clientInsertJson(requireSingleton(), table, rowJson);
+  } catch (e) {
+    return { data: "[]", error: errMsg(e) };
+  }
+}
+
+export async function clientUpdateJson(sb, table, id, patchJson, idColumn = "id") {
+  try {
+    const patch = JSON.parse(patchJson);
+    const { data, error } = await requireHandle(sb).from(table).update(patch).eq(idColumn, id).select();
     return { data: JSON.stringify(data ?? []), error: errMsg(error) };
   } catch (e) {
     return { data: "[]", error: errMsg(e) };
@@ -214,9 +334,16 @@ export async function insertJson(table, rowJson) {
 
 export async function updateJson(table, id, patchJson, idColumn = "id") {
   try {
-    const sb = requireClient();
-    const patch = JSON.parse(patchJson);
-    const { data, error } = await sb.from(table).update(patch).eq(idColumn, id).select();
+    return await clientUpdateJson(requireSingleton(), table, id, patchJson, idColumn);
+  } catch (e) {
+    return { data: "[]", error: errMsg(e) };
+  }
+}
+
+export async function clientUpsertJson(sb, table, rowJson) {
+  try {
+    const payload = JSON.parse(rowJson);
+    const { data, error } = await requireHandle(sb).from(table).upsert(payload).select();
     return { data: JSON.stringify(data ?? []), error: errMsg(error) };
   } catch (e) {
     return { data: "[]", error: errMsg(e) };
@@ -225,31 +352,42 @@ export async function updateJson(table, id, patchJson, idColumn = "id") {
 
 export async function upsertJson(table, rowJson) {
   try {
-    const sb = requireClient();
-    const payload = JSON.parse(rowJson);
-    const { data, error } = await sb.from(table).upsert(payload).select();
-    return { data: JSON.stringify(data ?? []), error: errMsg(error) };
+    return await clientUpsertJson(requireSingleton(), table, rowJson);
   } catch (e) {
     return { data: "[]", error: errMsg(e) };
   }
 }
 
-export async function remove(table, id, idColumn = "id") {
+export async function clientRemove(sb, table, id, idColumn = "id") {
   try {
-    const sb = requireClient();
-    const { error } = await sb.from(table).delete().eq(idColumn, id);
+    const { error } = await requireHandle(sb).from(table).delete().eq(idColumn, id);
     return errMsg(error);
   } catch (e) {
     return errMsg(e);
   }
 }
 
+export async function remove(table, id, idColumn = "id") {
+  try {
+    return await clientRemove(requireSingleton(), table, id, idColumn);
+  } catch (e) {
+    return errMsg(e);
+  }
+}
+
+export async function clientRpcJson(sb, fnName, paramsJson = "{}") {
+  try {
+    const params = paramsJson ? JSON.parse(paramsJson) : {};
+    const { data, error } = await requireHandle(sb).rpc(fnName, params);
+    return { data: JSON.stringify(data ?? null), error: errMsg(error) };
+  } catch (e) {
+    return { data: "null", error: errMsg(e) };
+  }
+}
+
 export async function rpcJson(fnName, paramsJson = "{}") {
   try {
-    const sb = requireClient();
-    const params = paramsJson ? JSON.parse(paramsJson) : {};
-    const { data, error } = await sb.rpc(fnName, params);
-    return { data: JSON.stringify(data ?? null), error: errMsg(error) };
+    return await clientRpcJson(requireSingleton(), fnName, paramsJson);
   } catch (e) {
     return { data: "null", error: errMsg(e) };
   }
@@ -257,11 +395,9 @@ export async function rpcJson(fnName, paramsJson = "{}") {
 
 // --- Realtime ---
 
-// Mount action: subscribes to Postgres changes on a table and removes the
-// channel automatically on unmount.
-export function subscribeTable(_el, table, onChange, event = "*") {
-  if (!client) return () => {};
-  const sb = client;
+// Mount action: subscribes to Postgres changes on a table for a Client handle.
+export function clientSubscribeTable(_el, sb, table, onChange, event = "*") {
+  if (!sb) return () => {};
   const channel = sb
     .channel(`fun-${table}-${Math.random().toString(36).slice(2, 8)}`)
     .on(
@@ -275,19 +411,35 @@ export function subscribeTable(_el, table, onChange, event = "*") {
   };
 }
 
+// Mount action: subscribes to Postgres changes on the singleton client.
+export function subscribeTable(el, table, onChange, event = "*") {
+  return clientSubscribeTable(el, singleton, table, onChange, event);
+}
+
 // --- Storage ---
 
-export function publicUrl(bucket, path) {
-  if (!client) return "";
-  const { data } = client.storage.from(bucket).getPublicUrl(path);
+export function clientPublicUrl(sb, bucket, path) {
+  if (!sb) return "";
+  const { data } = sb.storage.from(bucket).getPublicUrl(path);
   return String(data?.publicUrl ?? "");
+}
+
+export function publicUrl(bucket, path) {
+  return clientPublicUrl(singleton, bucket, path);
+}
+
+export async function clientRemoveFile(sb, bucket, path) {
+  try {
+    const { error } = await requireHandle(sb).storage.from(bucket).remove([path]);
+    return errMsg(error);
+  } catch (e) {
+    return errMsg(e);
+  }
 }
 
 export async function removeFile(bucket, path) {
   try {
-    const sb = requireClient();
-    const { error } = await sb.storage.from(bucket).remove([path]);
-    return errMsg(error);
+    return await clientRemoveFile(requireSingleton(), bucket, path);
   } catch (e) {
     return errMsg(e);
   }
