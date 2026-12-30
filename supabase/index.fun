@@ -11,14 +11,23 @@
 // All `async fn` calls are auto-awaited by .fun. Realtime and auth listeners
 // are `mount` actions that automatically clean up on unmount.
 
+// Faithful GoTrue User schema. Parse `userMetadataJson` / `appMetadataJson`
+// with `json.parse(...) as MyMeta` for provider-specific or custom claims.
 pub model User {
   id: String
+  aud: String
+  role: String
   email: String
-  name: String
-  username: String
-  avatarUrl: String
-  provider: String
+  phone: String
+  confirmedAt: String?
+  emailConfirmedAt: String?
+  phoneConfirmedAt: String?
+  lastSignInAt: String?
   createdAt: String
+  updatedAt: String?
+  isAnonymous: Bool
+  appMetadataJson: String
+  userMetadataJson: String
 }
 
 pub model AuthResult {

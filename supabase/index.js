@@ -26,15 +26,21 @@ function requireHandle(sb) {
 
 function mapUser(u) {
   if (!u) return null;
-  const meta = u.user_metadata || {};
   return {
     id: String(u.id ?? ""),
+    aud: String(u.aud ?? ""),
+    role: String(u.role ?? ""),
     email: String(u.email ?? ""),
-    name: String(meta.full_name ?? meta.name ?? meta.user_name ?? u.email ?? ""),
-    username: String(meta.user_name ?? meta.preferred_username ?? ""),
-    avatarUrl: String(meta.avatar_url ?? meta.picture ?? ""),
-    provider: String(u.app_metadata?.provider ?? ""),
+    phone: String(u.phone ?? ""),
+    confirmedAt: u.confirmed_at != null ? String(u.confirmed_at) : null,
+    emailConfirmedAt: u.email_confirmed_at != null ? String(u.email_confirmed_at) : null,
+    phoneConfirmedAt: u.phone_confirmed_at != null ? String(u.phone_confirmed_at) : null,
+    lastSignInAt: u.last_sign_in_at != null ? String(u.last_sign_in_at) : null,
     createdAt: String(u.created_at ?? ""),
+    updatedAt: u.updated_at != null ? String(u.updated_at) : null,
+    isAnonymous: Boolean(u.is_anonymous),
+    appMetadataJson: JSON.stringify(u.app_metadata ?? {}),
+    userMetadataJson: JSON.stringify(u.user_metadata ?? {}),
   };
 }
 
