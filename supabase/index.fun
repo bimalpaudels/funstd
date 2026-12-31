@@ -2,11 +2,11 @@
 //
 // Zero import-time side effects. Use either:
 // - The convenient browser singleton: `supabase.init(url, anonKey)`, then
-//   `supabase.getUser()`, `supabase.selectJson(...)`, etc.
+//   `supabase.getUser()`, `supabase.select[Note](...)`, etc.
 // - Isolated opaque `supabase.Client` handles (for multiple projects or
 //   concurrent SSR requests): `let sb = supabase.createClient(url, anonKey)`
 //   or `supabase.createServerClient(url, anonKey, cookie("sb-access-token"))`,
-//   then `supabase.clientGetUser(sb)`, `supabase.clientSelectJson(sb, ...)`.
+//   then `supabase.clientGetUser(sb)`, `supabase.clientSelect[Note](sb, ...)`.
 //
 // All `async fn` calls are auto-awaited by .fun. Realtime and auth listeners
 // are `mount` actions that automatically clean up on unmount.
@@ -49,11 +49,6 @@ pub model QueryOptions {
   limit: Int?
 }
 
-pub model DbResult {
-  data: String
-  error: String?
-}
-
 pub extern from "./index.js" {
   // Opaque handle for isolated / per-request SSR clients
   type Client
@@ -87,21 +82,27 @@ pub extern from "./index.js" {
   async fn clientSignOut(client: Client) -> String?
   fn clientOnAuthChange(el: Element, client: Client, cb: fn(User?) -> Void)
 
-  // Database — singleton (PostgREST, auto-awaited)
-  async fn selectJson(table: String, opts: QueryOptions = {}) -> DbResult
-  async fn insertJson(table: String, rowJson: String) -> DbResult
-  async fn updateJson(table: String, id: String, patchJson: String, idColumn: String = "id") -> DbResult
-  async fn upsertJson(table: String, rowJson: String) -> DbResult
-  async fn remove(table: String, id: String, idColumn: String = "id") -> String?
-  async fn rpcJson(fnName: String, paramsJson: String = "") -> DbResult
+  // Database — singleton (PostgREST, auto-awaited, runtime-validated via Result[T])
+  async fn select[T](table: String, opts: QueryOptions = {}) -> Result[[T]]
+  async fn insert[T](table: String, row: T) -> Result[Void]
+  async fn insertReturning[T, R](table: String, row: T) -> Result[R]
+  async fn update[T](table: String, id: String, changes: T, idColumn: String = "id") -> Result[Void]
+  async fn updateReturning[T, R](table: String, id: String, changes: T, idColumn: String = "id") -> Result[R]
+  async fn upsert[T](table: String, row: T) -> Result[Void]
+  async fn upsertReturning[T, R](table: String, row: T) -> Result[R]
+  async fn remove(table: String, id: String, idColumn: String = "id") -> Result[Void]
+  async fn rpc[P, R](fnName: String, params: P) -> Result[R]
 
-  // Database — isolated Client handle (PostgREST, auto-awaited)
-  async fn clientSelectJson(client: Client, table: String, opts: QueryOptions = {}) -> DbResult
-  async fn clientInsertJson(client: Client, table: String, rowJson: String) -> DbResult
-  async fn clientUpdateJson(client: Client, table: String, id: String, patchJson: String, idColumn: String = "id") -> DbResult
-  async fn clientUpsertJson(client: Client, table: String, rowJson: String) -> DbResult
-  async fn clientRemove(client: Client, table: String, id: String, idColumn: String = "id") -> String?
-  async fn clientRpcJson(client: Client, fnName: String, paramsJson: String = "") -> DbResult
+  // Database — isolated Client handle (PostgREST, auto-awaited, runtime-validated via Result[T])
+  async fn clientSelect[T](client: Client, table: String, opts: QueryOptions = {}) -> Result[[T]]
+  async fn clientInsert[T](client: Client, table: String, row: T) -> Result[Void]
+  async fn clientInsertReturning[T, R](client: Client, table: String, row: T) -> Result[R]
+  async fn clientUpdate[T](client: Client, table: String, id: String, changes: T, idColumn: String = "id") -> Result[Void]
+  async fn clientUpdateReturning[T, R](client: Client, table: String, id: String, changes: T, idColumn: String = "id") -> Result[R]
+  async fn clientUpsert[T](client: Client, table: String, row: T) -> Result[Void]
+  async fn clientUpsertReturning[T, R](client: Client, table: String, row: T) -> Result[R]
+  async fn clientRemove(client: Client, table: String, id: String, idColumn: String = "id") -> Result[Void]
+  async fn clientRpc[P, R](client: Client, fnName: String, params: P) -> Result[R]
 
   // Realtime (mount actions — auto-unsubscribe on unmount)
   fn subscribeTable(el: Element, table: String, onChange: fn(String) -> Void, event: String = "*")

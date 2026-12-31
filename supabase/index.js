@@ -49,6 +49,16 @@ function errMsg(err) {
   return String(err.message || err);
 }
 
+function okResult(value) {
+  return { status: "ok", value };
+}
+
+function errResult(err) {
+  const message = errMsg(err) || "Unknown error";
+  const status = err && typeof err.status === "number" ? err.status : null;
+  return { status: "error", error: { message, status } };
+}
+
 // --- Client constructors & singleton setup ---
 
 export function createClient(url, anonKey) {
@@ -280,7 +290,7 @@ export function onAuthChange(_el, cb) {
 
 // --- Database (PostgREST) ---
 
-export async function clientSelectJson(sb, table, opts = {}) {
+export async function clientSelect(sb, table, opts = {}) {
   try {
     let q = requireHandle(sb).from(table).select(opts?.columns || "*");
     for (const f of opts?.filters || []) {
@@ -296,80 +306,128 @@ export async function clientSelectJson(sb, table, opts = {}) {
       q = q.limit(opts.limit);
     }
     const { data, error } = await q;
-    return { data: JSON.stringify(data ?? []), error: errMsg(error) };
+    return error ? errResult(error) : okResult(data ?? []);
   } catch (e) {
-    return { data: "[]", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
-export async function selectJson(table, opts = {}) {
+export async function select(table, opts = {}) {
   try {
-    return await clientSelectJson(requireSingleton(), table, opts);
+    return await clientSelect(requireSingleton(), table, opts);
   } catch (e) {
-    return { data: "[]", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
-export async function clientInsertJson(sb, table, rowJson) {
+export async function clientInsert(sb, table, row) {
   try {
-    const payload = JSON.parse(rowJson);
-    const { data, error } = await requireHandle(sb).from(table).insert(payload).select();
-    return { data: JSON.stringify(data ?? []), error: errMsg(error) };
+    const { error } = await requireHandle(sb).from(table).insert(row);
+    return error ? errResult(error) : okResult(undefined);
   } catch (e) {
-    return { data: "[]", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
-export async function insertJson(table, rowJson) {
+export async function insert(table, row) {
   try {
-    return await clientInsertJson(requireSingleton(), table, rowJson);
+    return await clientInsert(requireSingleton(), table, row);
   } catch (e) {
-    return { data: "[]", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
-export async function clientUpdateJson(sb, table, id, patchJson, idColumn = "id") {
+export async function clientInsertReturning(sb, table, row) {
   try {
-    const patch = JSON.parse(patchJson);
-    const { data, error } = await requireHandle(sb).from(table).update(patch).eq(idColumn, id).select();
-    return { data: JSON.stringify(data ?? []), error: errMsg(error) };
+    const { data, error } = await requireHandle(sb).from(table).insert(row).select().single();
+    return error ? errResult(error) : okResult(data);
   } catch (e) {
-    return { data: "[]", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
-export async function updateJson(table, id, patchJson, idColumn = "id") {
+export async function insertReturning(table, row) {
   try {
-    return await clientUpdateJson(requireSingleton(), table, id, patchJson, idColumn);
+    return await clientInsertReturning(requireSingleton(), table, row);
   } catch (e) {
-    return { data: "[]", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
-export async function clientUpsertJson(sb, table, rowJson) {
+export async function clientUpdate(sb, table, id, patch, idColumn = "id") {
   try {
-    const payload = JSON.parse(rowJson);
-    const { data, error } = await requireHandle(sb).from(table).upsert(payload).select();
-    return { data: JSON.stringify(data ?? []), error: errMsg(error) };
+    const { error } = await requireHandle(sb).from(table).update(patch).eq(idColumn, id);
+    return error ? errResult(error) : okResult(undefined);
   } catch (e) {
-    return { data: "[]", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
-export async function upsertJson(table, rowJson) {
+export async function update(table, id, patch, idColumn = "id") {
   try {
-    return await clientUpsertJson(requireSingleton(), table, rowJson);
+    return await clientUpdate(requireSingleton(), table, id, patch, idColumn);
   } catch (e) {
-    return { data: "[]", error: errMsg(e) };
+    return errResult(e);
+  }
+}
+
+export async function clientUpdateReturning(sb, table, id, patch, idColumn = "id") {
+  try {
+    const { data, error } = await requireHandle(sb).from(table).update(patch).eq(idColumn, id).select().single();
+    return error ? errResult(error) : okResult(data);
+  } catch (e) {
+    return errResult(e);
+  }
+}
+
+export async function updateReturning(table, id, patch, idColumn = "id") {
+  try {
+    return await clientUpdateReturning(requireSingleton(), table, id, patch, idColumn);
+  } catch (e) {
+    return errResult(e);
+  }
+}
+
+export async function clientUpsert(sb, table, row) {
+  try {
+    const { error } = await requireHandle(sb).from(table).upsert(row);
+    return error ? errResult(error) : okResult(undefined);
+  } catch (e) {
+    return errResult(e);
+  }
+}
+
+export async function upsert(table, row) {
+  try {
+    return await clientUpsert(requireSingleton(), table, row);
+  } catch (e) {
+    return errResult(e);
+  }
+}
+
+export async function clientUpsertReturning(sb, table, row) {
+  try {
+    const { data, error } = await requireHandle(sb).from(table).upsert(row).select().single();
+    return error ? errResult(error) : okResult(data);
+  } catch (e) {
+    return errResult(e);
+  }
+}
+
+export async function upsertReturning(table, row) {
+  try {
+    return await clientUpsertReturning(requireSingleton(), table, row);
+  } catch (e) {
+    return errResult(e);
   }
 }
 
 export async function clientRemove(sb, table, id, idColumn = "id") {
   try {
     const { error } = await requireHandle(sb).from(table).delete().eq(idColumn, id);
-    return errMsg(error);
+    return error ? errResult(error) : okResult(undefined);
   } catch (e) {
-    return errMsg(e);
+    return errResult(e);
   }
 }
 
@@ -377,25 +435,24 @@ export async function remove(table, id, idColumn = "id") {
   try {
     return await clientRemove(requireSingleton(), table, id, idColumn);
   } catch (e) {
-    return errMsg(e);
+    return errResult(e);
   }
 }
 
-export async function clientRpcJson(sb, fnName, paramsJson = "{}") {
+export async function clientRpc(sb, fnName, params) {
   try {
-    const params = paramsJson ? JSON.parse(paramsJson) : {};
-    const { data, error } = await requireHandle(sb).rpc(fnName, params);
-    return { data: JSON.stringify(data ?? null), error: errMsg(error) };
+    const { data, error } = await requireHandle(sb).rpc(fnName, params ?? {});
+    return error ? errResult(error) : okResult(data);
   } catch (e) {
-    return { data: "null", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
-export async function rpcJson(fnName, paramsJson = "{}") {
+export async function rpc(fnName, params) {
   try {
-    return await clientRpcJson(requireSingleton(), fnName, paramsJson);
+    return await clientRpc(requireSingleton(), fnName, params);
   } catch (e) {
-    return { data: "null", error: errMsg(e) };
+    return errResult(e);
   }
 }
 
